@@ -34,12 +34,18 @@ on:
           - android14-6.1
           - android13-5.15
           - android12-5.10
-        default: A16
+        default: android16-6.12
       op_target_model:
         description: 'Optional exact/prefix model, or a comma-separated list: OP12, OP13-CPH, OP-NORD-4, OP12-6.1.118, or "OP-ACE-2,OP15-6.12.81". Case-sensitive. Empty = all.'
         required: false
-        type: string
-        default: ''
+        type: choice
+        options:
+          - OP15-6.12.23
+          - OP15-6.12.58
+          - OP15-6.12.69
+          - OP15-6.12.81
+          - OP15-6.12.92
+        default: OP15-6.12.58
       ksu_options:
         description: 'Enter KernelSU Next build json. hash = a branch (dev) or a 40-char SHA. Floats with susfs_ref -- pin BOTH or neither; see susfs_ref below.'
         required: true
