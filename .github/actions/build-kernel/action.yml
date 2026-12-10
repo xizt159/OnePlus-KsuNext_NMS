@@ -52,12 +52,12 @@ inputs:
     type: boolean
     default: false
   enable_adios:
-    description: 'Enable ADIOS I/O scheduler support (5.10/5.15/6.1/6.6/6.12 kernels)'
+    description: 'Enable ADIOS I/O scheduler support (5.10/5.15/6.1/6.6/6.12/6.18 kernels)'
     required: false
     type: boolean
     default: true
   enable_bore:
-    description: 'Apply the KMI-safe BORE scheduler (6.12/6.6/6.1/5.15/5.10). ON by default.'
+    description: 'Apply the KMI-safe BORE scheduler (6.18/6.12/6.6/6.1/5.15/5.10). ON by default.'
     required: false
     type: boolean
     default: true
@@ -67,7 +67,7 @@ inputs:
     type: boolean
     default: true
   susfs_ref:
-    description: 'simonpunk/susfs4ksu ref to patch SUSFS into the kernel from. auto = the gki-<android>-<kernel> branch of each device, a branch/tag/40-char SHA pins it, empty = build without SUSFS. It goes in AFTER the NoMount stack; hunks that no longer fit are re-anchored by kernel_patches/scripts/susfs_patch_surgery.py and the NoMount verifier runs again afterwards.'
+    description: 'simonpunk/susfs4ksu ref to patch SUSFS into the kernel from. auto = the gki-<android>-<kernel> branch of each device (6.18: gki-android16-6.12), a branch/tag/40-char SHA pins it, empty = build without SUSFS. It goes in AFTER the NoMount stack; hunks that no longer fit are re-anchored by kernel_patches/scripts/susfs_patch_surgery.py and the NoMount verifier runs again afterwards.'
     required: false
     type: string
     default: auto
@@ -124,6 +124,12 @@ outputs:
   cve_backports:
     description: 'CVE backport results for this device (applied / already present / n/a)'
     value: ${{ steps.cve_summary.outputs.summary }}
+  bore:
+    description: 'BORE result for this device, read from the built .config'
+    value: ${{ steps.sched_summary.outputs.bore }}
+  adios:
+    description: 'ADIOS result for this device, read from the built .config'
+    value: ${{ steps.sched_summary.outputs.adios }}
   kmi_check:
     description: 'KMI check result (ABI symbols / missing / CRC changed)'
     value: ${{ steps.kmi_check.outputs.summary }}
@@ -440,6 +446,29 @@ runs:
         DEBUG_ZIP_NAME="debug_${OP_MODEL}.zip"
         echo "DEBUG_ZIP_NAME=$DEBUG_ZIP_NAME" >> "$GITHUB_ENV"
 
+    # A Google-built GKI (OP16) has no OnePlus kernel_platform: take the stock build's own toolchain,
+    # one subdirectory of each AOSP prebuilts repo, as pinned in the config's aosp_prebuilts.
+    - name: Fetch AOSP prebuilts
+      if: ${{ env.OP_AOSP_PREBUILTS != '' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "::group::Fetch AOSP prebuilts"
+        jq -c '.[]' <<<"$OP_AOSP_PREBUILTS" | while read -r p; do
+          project=$(jq -r .project <<<"$p") rev=$(jq -r .rev <<<"$p") sub=$(jq -r .subdir <<<"$p")
+          dest="$CONFIG_FOLDER/$(jq -r .path <<<"$p")"
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$project: rev must be a commit sha"; exit 1; }
+          url="https://android.googlesource.com/$project/+archive/$rev/$sub.tar.gz"
+          for attempt in 1 2 3; do
+            rm -rf "$dest" && mkdir -p "$dest"
+            if curl -fsSL --retry 3 --retry-delay 5 "$url" | tar -xz -C "$dest"; then break; fi
+            [ "$attempt" -lt 3 ] || { echo "::error::could not fetch $url"; exit 1; }
+            sleep $((attempt * 10))
+          done
+          echo "$project@${rev:0:12}/$sub -> ${dest#"$CONFIG_FOLDER"/} ($(du -sh "$dest" | cut -f1))"
+        done
+        echo "::endgroup::"
+
     - name: Set Kernel build-tools to Path
       shell: bash
       run: |
@@ -468,6 +497,7 @@ runs:
         fi
         
         BRANCH_VALUE="${BRANCH_LINE#*=}"
+        BRANCH_VALUE="${BRANCH_VALUE//\"/}"
         ANDROID_VERSION="${BRANCH_VALUE%-*}"
         
         if [ -z "$ANDROID_VERSION" ]; then
@@ -747,6 +777,8 @@ runs:
         # ktimestamp/kcompiler are excluded on purpose -- they only reach compile.h, one object.
         # The KSU sha is excluded too: it moves almost daily, and ccache already keys
         # each object on its own inputs, so a new commit only recompiles what it touched.
+        # susfs_ref arrives as the run's resolved commit; key it as auto so a pin bump keeps the cache.
+        if [[ "$FP_SUSFS" =~ ^[0-9a-f]{40}$ ]]; then FP_SUSFS=auto; fi
         cfg="$(jq -Sc 'del(.ktimestamp, .kcompiler, .stock_release)' <<<"$FP_CONFIG")"
         fp="$(printf '%s\0' \
           "$FP_OPT" "$FP_MLGO" "$FP_AFDO" "$FP_ADIOS" "$FP_BORE" "$FP_BORE_ON" \
@@ -860,6 +892,9 @@ runs:
         case "$SUSFS_REF" in off|none|-1) SUSFS_REF="" ;; esac
         SUSFS_URL="https://gitlab.com/simonpunk/susfs4ksu.git"
         SUSFS_BRANCH="gki-${ANDROID_VER}-${KERNEL_VER}"
+        # susfs4ksu has no 6.18 branch. 6.18 takes the android16-6.12 patch;
+        # kernel_patches places what 6.18 rewrote (common/_susfs/android17-6.18).
+        if [ "$KERNEL_VER" = 6.18 ]; then SUSFS_BRANCH="gki-android16-6.12"; fi
         SUSFS_DIR="$GITHUB_WORKSPACE/susfs4ksu"
         rm -rf "$SUSFS_DIR"
         if [ -z "$SUSFS_REF" ]; then
@@ -1510,8 +1545,10 @@ runs:
         # re-applies the equalisation there when that tree shape is present and is
         # a no-op when it is not; the verify after it refuses a build where
         # NEITHER hook carries a probe, so the DANGER row cannot ship silently.
-        bash "$BOUTEILLE_KERNEL_PATCHES_FOLDER/scripts/apply_nomount_stack.sh" postsusfs
-        bash "$BOUTEILLE_KERNEL_PATCHES_FOLDER/scripts/apply_nomount_stack.sh" verify
+        if [ "${OP_NMS}" = true ]; then
+          bash "$BOUTEILLE_KERNEL_PATCHES_FOLDER/scripts/apply_nomount_stack.sh" postsusfs
+          bash "$BOUTEILLE_KERNEL_PATCHES_FOLDER/scripts/apply_nomount_stack.sh" verify
+        fi
 
         cd "$COMMON_KERNEL_FOLDER"
         if ! grep -q 'ksu_handle_faccessat' fs/open.c; then
@@ -1760,7 +1797,10 @@ runs:
         BRANCH_SUFFIX=$(basename "$OP_BRANCH")
         
         NTSYNC_PATCH=""
-        if [ -f "$NTSYNC_FOLDER/ntsync_compat_${GKI_KEY}_${OP_OS_VERSION}.patch" ]; then
+        if [ "$KERNEL_VER" = 6.18 ]; then
+          # in-tree since 6.14; ntsync_base adds the /dev/ntsync permissions apps need
+          echo "6.18 carries ntsync, no compat patch"
+        elif [ -f "$NTSYNC_FOLDER/ntsync_compat_${GKI_KEY}_${OP_OS_VERSION}.patch" ]; then
           NTSYNC_PATCH="$NTSYNC_FOLDER/ntsync_compat_${GKI_KEY}_${OP_OS_VERSION}.patch"
         elif [ -f "$NTSYNC_FOLDER/ntsync_compat_${GKI_KEY}.patch" ]; then
           NTSYNC_PATCH="$NTSYNC_FOLDER/ntsync_compat_${GKI_KEY}.patch"
@@ -1769,15 +1809,16 @@ runs:
           exit 1
         fi
         
-        echo "Using patch: $(basename $NTSYNC_PATCH)"
-        if [ "$ANDROID_VER" = "android16" ] && [ "$KERNEL_VER" = "6.12" ]; then
-          echo "Removing pre-existing ntsync files for android16-6.12"
+        if [ "$GKI_KEY" = android16-6.12 ] || [ "$KERNEL_VER" = 6.18 ]; then
+          echo "Removing pre-existing ntsync files for $GKI_KEY"
           rm -f include/uapi/linux/ntsync.h
           rm -f drivers/misc/ntsync.c
         fi
         
-        echo "Patching $(basename $NTSYNC_PATCH)!"
-        patch -p1 --forward < "$NTSYNC_PATCH"
+        if [ -n "$NTSYNC_PATCH" ]; then
+          echo "Patching $(basename $NTSYNC_PATCH)!"
+          patch -p1 --forward < "$NTSYNC_PATCH"
+        fi
         echo "Patching ntsync_base!"
         patch -p1 --forward < "$NTSYNC_FOLDER/ntsync_base.patch"
         cat >> "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" <<EOF
@@ -1864,14 +1905,18 @@ runs:
         echo "Applying main patch: $(basename "$MAIN_PATCH")"
         patch -p1 < "$MAIN_PATCH"
 
-        if [ "$ANDROID_VER" = "android16" ] && [ "$KERNEL_VER" = "6.12" ]; then
+        # 6.18 carries the 6.12 tcp_bbr3.c, so it takes the same 0002 and 0003.
+        BBR3_612=false
+        case "$ANDROID_VER-$KERNEL_VER" in android16-6.12|android17-6.18) BBR3_612=true ;; esac
+
+        if [ "$BBR3_612" = true ]; then
           if [ ! -f "$DEBUGFS_PATCH" ]; then
-            echo "::error::Required BBRv3 debugfs/tunables patch missing for android16-6.12"
+            echo "::error::Required BBRv3 debugfs/tunables patch missing for $ANDROID_VER-$KERNEL_VER"
             echo "Expected: $DEBUGFS_PATCH"
             exit 1
           fi
 
-          echo "Applying 6.12-only debugfs/tunables patch: $(basename "$DEBUGFS_PATCH")"
+          echo "Applying 6.12/6.18 debugfs/tunables patch: $(basename "$DEBUGFS_PATCH")"
           patch -p1 < "$DEBUGFS_PATCH"
         else
           echo "Skipping debugfs/tunables patch for $ANDROID_VER-$KERNEL_VER"
@@ -1884,7 +1929,7 @@ runs:
         # it routes tcp_notify_skb_loss_event()'s open-coded slot read through the
         # guarded accessor and makes 0002's SLAB_TYPESAFE_BY_RCU recycling safe to
         # observe, so it has to sit on top of both.
-        if [ "$ANDROID_VER" = "android16" ] && [ "$KERNEL_VER" = "6.12" ]; then
+        if [ "$BBR3_612" = true ]; then
           CTX_PATCH="$BBR3_DIR/0003-net-tcp-bbr3-own-the-private-ctx-per-socket-6.12.patch"
         else
           CTX_PATCH="$BBR3_DIR/0003-net-tcp-bbr3-own-the-private-ctx-per-socket-5.10-6.6.patch"
@@ -1990,10 +2035,16 @@ runs:
         cd "$COMMON_KERNEL_FOLDER"
         
         echo "Applying patch to enable SYSVIPC without breaking ABI"
-        [ "$KERNEL_VER" = "6.12" ] && ds_branch=a16-6.12 || ds_branch="$OP_BRANCH"
+        # 6.18 has the same 24-byte hole after rt_priority, so the 6.12 patch fits
+        case "$KERNEL_VER" in 6.12|6.18) ds_branch=a16-6.12 ;; *) ds_branch="$OP_BRANCH" ;; esac
         case "$ds_branch" in
           a16-6.12)
-            patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/fix_sysvipc_kabi_a16-6.12.patch"
+            # hidden from bindgen so the Rust exports keep stock CRCs
+            if [ "$KERNEL_VER" = 6.18 ]; then
+              patch -p1 --forward < "$BOUTEILLE_KERNEL_PATCHES_FOLDER/common/droidspaces/fix_sysvipc_kabi_a17-6.18.patch"
+            else
+              patch -p1 --forward < "$BOUTEILLE_KERNEL_PATCHES_FOLDER/common/droidspaces/fix_sysvipc_kabi_a16-6.12.patch"
+            fi
             ;;
           nms/sm8550|nms/sm7550)
             patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/fix_sysvipc_kabi_1_2_3.patch"
@@ -2012,7 +2063,11 @@ runs:
         esac
         
         echo "Patch to fix kernel panic caused by oplus_bsp_midas"
-        patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/0001-Return-ghost-task-if-task-is-null-and-is-requested-b.patch"
+        if [ "$KERNEL_VER" = 6.18 ]; then
+          patch -p1 --forward < "$BOUTEILLE_KERNEL_PATCHES_FOLDER/common/droidspaces/0001-Return-ghost-task-if-task-is-null-and-is-requested-b-6.18.patch"
+        else
+          patch -p1 --forward < "$KERNEL_PATCHES_FOLDER/common/droidspaces/0001-Return-ghost-task-if-task-is-null-and-is-requested-b.patch"
+        fi
         
         cat >> "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" <<EOF
         CONFIG_SYSVIPC=y
@@ -2428,12 +2483,16 @@ runs:
         echo "::group::Apply BORE scheduler"
 
         # All five versions are wired. Static-verified 2026-11-06 against every
-        # distinct OnePlus tree in configs/a16 (28 trees): 0 rejects, 0 dangling
+        # distinct OnePlus tree in configs/ (28 trees): 0 rejects, 0 dangling
         # refs to ifdef'd-away symbols, 0 export delta, and sched_entity KABI
         # slot 1 free everywhere (all four slots plain ANDROID_KABI_RESERVE).
+        # 6.18 (OP16) is one stock GKI tree: its patch carries every hook and
+        # applies at -F0; bore_618_surgery.py only checks KABI slot 8.
         case "${KERNEL_VER}" in
-          6.12|6.6|6.1|5.15|5.10) ;;
-          *) echo "   no BORE patch for ${KERNEL_VER}; skipping"; echo "::endgroup::"; exit 0 ;;
+          6.18|6.12|6.6|6.1|5.15|5.10) ;;
+          *) echo "   no BORE patch for ${KERNEL_VER}; skipping"
+             echo "BORE_RESULT=no patch for ${KERNEL_VER}" >> "$GITHUB_ENV"
+             echo "::endgroup::"; exit 0 ;;
         esac
 
         PATCH="$BOUTEILLE_KERNEL_PATCHES_FOLDER/experimental/bore_${KERNEL_VER}.patch"
@@ -2443,6 +2502,7 @@ runs:
 
         if grep -q "CONFIG_SCHED_BORE" kernel/sched/sched.h 2>/dev/null; then
           echo "   BORE already present in this tree, skipping"
+          echo "BORE_RESULT=already in the tree" >> "$GITHUB_ENV"
           echo "::endgroup::"
           exit 0
         fi
@@ -2480,7 +2540,9 @@ runs:
         # minimum quantum -- a frozen 700us that BORE never drives -- so the
         # protection window would stop tracking BORE's base slice. The target
         # line is unique. Mirrors kernel_patches/.github/workflows/gki-build-bore.yml.
-        if grep -q 'u64 slice = normalized_sysctl_sched_base_slice;' kernel/sched/fair.c; then
+        if [ "${KERNEL_VER}" = "6.18" ]; then
+          echo "   set_protect_slice() handled by bore_6.18.patch"
+        elif grep -q 'u64 slice = normalized_sysctl_sched_base_slice;' kernel/sched/fair.c; then
           sed -i -E 's/^([[:space:]]*)u64 slice = normalized_sysctl_sched_base_slice;/\1u64 slice = sysctl_sched_base_slice;/' kernel/sched/fair.c
           grep -q 'u64 slice = sysctl_sched_base_slice;' kernel/sched/fair.c \
             || { echo "::error::set_protect_slice transform did not apply"; exit 1; }
@@ -2510,11 +2572,13 @@ runs:
         [ -n "$BORE_SRC" ] || { echo "::error::sched_bore definition not found after patching"; exit 1; }
         if [ "${{ inputs.bore_default_on }}" = "true" ]; then
           echo "   sched_bore defaults to 1 (active from boot)"
+          echo "BORE_RESULT=active at boot" >> "$GITHUB_ENV"
         else
           sed -i -E 's/^((u8|bool)[[:space:]]+__read_mostly[[:space:]]+sched_bore[[:space:]]*=[[:space:]]*)1;/\10;/' "$BORE_SRC"
           grep -qE '^(u8|bool)[[:space:]]+__read_mostly[[:space:]]+sched_bore[[:space:]]*=[[:space:]]*0;' "$BORE_SRC" \
             || { echo "::error::could not default sched_bore to 0 in $BORE_SRC"; exit 1; }
           echo "   sched_bore defaults to 0 in ${BORE_SRC##*/} (dormant; enable at /proc/sys/kernel/sched_bore)"
+          echo "BORE_RESULT=dormant, /proc/sys/kernel/sched_bore" >> "$GITHUB_ENV"
         fi
 
         # 6.6/6.1/5.15/5.10: the dequeue_task_fair BORE block was removed from the patch.
@@ -2606,6 +2670,20 @@ runs:
           fi
         fi
 
+        # 6.18: both scripts are mandatory. The slot check is what stops a
+        # p_bore() that silently shares a slot ACK has since given a field.
+        if [ "${KERNEL_VER}" = "6.18" ]; then
+          SURGERY="$BOUTEILLE_KERNEL_PATCHES_FOLDER/scripts/bore_618_surgery.py"
+          VERIFY="$BOUTEILLE_KERNEL_PATCHES_FOLDER/scripts/verify_bore_618.py"
+          for f in "$SURGERY" "$VERIFY"; do
+            [ -f "$f" ] || { echo "::error::BORE 6.18 needs scripts/${f##*/} from this patches_ref"; exit 1; }
+          done
+          cd "$COMMON_KERNEL_FOLDER"
+          python3 -I "$SURGERY" || { echo "::error::BORE 6.18 surgery failed"; exit 1; }
+          python3 -I "$VERIFY" "$COMMON_KERNEL_FOLDER" \
+            || { echo "::error::BORE hook placement verification failed"; exit 1; }
+        fi
+
         DEFCONFIG="$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
         if ! grep -q "^CONFIG_SCHED_BORE=" "$DEFCONFIG"; then
           echo "CONFIG_SCHED_BORE=y" >> "$DEFCONFIG"
@@ -2635,6 +2713,9 @@ runs:
         PATCH_FILE=""
 
         case "${KERNEL_VER}" in
+          "6.18")
+            PATCH_FILE="$ADIOS_PATCHES_FOLDER/adios_ioscheduler_6.18.patch"
+            ;;
           "6.12")
             PATCH_FILE="$ADIOS_PATCHES_FOLDER/adios_ioscheduler_6.12.patch"
             ;;
@@ -2654,6 +2735,7 @@ runs:
               PATCH_FILE="$ADIOS_PATCHES_FOLDER/adios_ioscheduler_6.1_mt6989.patch"
             elif [ "${TKERNEL_VER:-}" = "6.1.57" ] || [ "${TKERNEL_VER:-}" = "6.1.75" ]; then
               echo "::warning::ADIOS has no patch for ${TKERNEL_VER}; building without it"
+              echo "ADIOS_RESULT=no patch for ${TKERNEL_VER}" >> "$GITHUB_ENV"
               echo "::endgroup::"
               exit 0
             else
@@ -2661,7 +2743,8 @@ runs:
             fi
             ;;
           *)
-            echo "::warning::ADIOS not configured for kernel ${KERNEL_VER} (supported: 5.10, 5.15, 6.1, 6.6, 6.12)"
+            echo "::warning::ADIOS not configured for kernel ${KERNEL_VER} (supported: 5.10, 5.15, 6.1, 6.6, 6.12, 6.18)"
+            echo "ADIOS_RESULT=no patch for ${KERNEL_VER}" >> "$GITHUB_ENV"
             echo "::endgroup::"
             exit 0
             ;;
@@ -2738,15 +2821,20 @@ runs:
         export ARCH=arm64 SUBARCH=arm64
         export CROSS_COMPILE=aarch64-linux-gnu-
         export PAHOLE="$KERNEL_PLATFORM_FOLDER/prebuilts/kernel-build-tools/linux-x86/bin/pahole"
-        export LD=ld.lld HOSTLD=ld.lld AR=llvm-ar NM=llvm-nm 
+        # AOSP build-tools for 6.18 ship musl binaries only
+        [ -x "$PAHOLE" ] || PAHOLE="$KERNEL_PLATFORM_FOLDER/prebuilts/kernel-build-tools/linux_musl-x86/bin/pahole"
+        export LD=ld.lld HOSTLD=ld.lld AR=llvm-ar NM=llvm-nm
         export OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
-        
+
         set +u
         source "$KERNEL_PLATFORM_FOLDER/build/kernel/_setup_env.sh" 2>/dev/null || true
         set -u
         # Kleaf's _setup_env.sh exports this, but MTK modules repos ship none: without it
         # gendwarfksyms hashes ANDROID_KABI_RESERVE slots literally and ~2/3 of KMI CRCs drift.
         export KBUILD_GENDWARFKSYMS_STABLE=1
+        # Kleaf's kernel_env: the Rust crate hash takes the rustc version, and stock rust_binder.ko
+        # binds to the exported _R names only if it matches
+        if [ "$KERNEL_VER" = 6.18 ]; then export RUSTC_FORCE_RUSTC_VERSION=rustc-android; fi
         
         echo '#!/bin/bash' > "$COMMON_KERNEL_FOLDER/ld-wrapper"
         echo 'ld.lld "$@" --thinlto-jobs=$(nproc --all) ${NMS_LD_MLLVM:-}' >> "$COMMON_KERNEL_FOLDER/ld-wrapper"
@@ -2924,7 +3012,7 @@ runs:
           AFDO_BRANCH=disabled
         fi
         case "$AFDO_BRANCH" in
-          nms/sm8750|nms/sm8850|nms/sm8845|nms/mt6991|nms/sm8735|nms/mt6789|nms/mt6993)
+          nms/sm8750|nms/sm8850|nms/sm8845|nms/mt6991|nms/sm8735|nms/mt6789|nms/mt6993|nms/art)
             for p in "$COMMON_KERNEL_FOLDER/gki/aarch64/afdo/kernel.afdo" "$COMMON_KERNEL_FOLDER/android/gki/aarch64/afdo/kernel.afdo"; do
               if [ -f "$p" ]; then AFDO_PROFILE="$p"; break; fi
             done
@@ -3020,7 +3108,7 @@ runs:
           REQUIRED_SYMS="$REQUIRED_SYMS CONFIG_AUTOFDO_CLANG"
         fi
         case "${KERNEL_VER}" in
-          6.12|6.6|6.1|5.15|5.10)
+          6.18|6.12|6.6|6.1|5.15|5.10)
             [ "${{ inputs.enable_bore }}" = "true" ] && REQUIRED_SYMS="$REQUIRED_SYMS CONFIG_SCHED_BORE" ;;
         esac
         # KSU_SUSFS depends on THREAD_INFO_IN_TASK, so olddefconfig silently drops
@@ -3182,6 +3270,24 @@ runs:
           echo "::error::KMI broken on ${OP_MODEL:-device}: $s. Stock vendor modules that import these symbols would not load."
           exit 1
         fi
+
+    - name: Summarize schedulers
+      id: sched_summary
+      if: ${{ always() && steps.build_kernel_step.outcome == 'success' }}
+      shell: bash
+      run: |
+        # What this device's kernel was built with, from its own .config, not
+        # from the inputs: a KMI without a patch skips the step and builds without.
+        CFG="$COMMON_KERNEL_FOLDER/out/.config"
+        if grep -qx 'CONFIG_SCHED_BORE=y' "$CFG"; then bore="✅ ${BORE_RESULT:-built in}"; else bore="❌ ${BORE_RESULT:-off}"; fi
+        if grep -qx 'CONFIG_MQ_IOSCHED_ADIOS=y' "$CFG"; then
+          if grep -qx 'CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y' "$CFG"; then adios="✅ default"; else adios="✅ built in, not default"; fi
+        else
+          adios="❌ ${ADIOS_RESULT:-off}"
+        fi
+        echo "bore=$bore" >> "$GITHUB_OUTPUT"
+        echo "adios=$adios" >> "$GITHUB_OUTPUT"
+        echo "BORE: $bore · ADIOS: $adios"
 
     - name: Verify inte overlay was baked
       if: ${{ env.INTE_OVERLAY_EMBEDDED == '1' }}
@@ -3413,8 +3519,9 @@ runs:
         fi
         
         if [ -f "$COMMON_KERNEL_FOLDER/build.log" ]; then
+          # -Woverride-module is clang retargeting Rust output (6.12.58 tree), not a code warning.
           WARNINGS_COUNT="$(grep -iE '\bwarning:' "$COMMON_KERNEL_FOLDER/build.log" 2>/dev/null \
-            | grep -cvE '(Kconfig|defconfig):[0-9]+:warning:' || true)"
+            | grep -cvE '(Kconfig|defconfig):[0-9]+:warning:|\[-Woverride-module\]' || true)"
           [ -n "$WARNINGS_COUNT" ] || WARNINGS_COUNT="0"
         else
           WARNINGS_COUNT="0"

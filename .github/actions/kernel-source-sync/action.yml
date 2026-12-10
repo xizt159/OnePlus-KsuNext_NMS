@@ -25,7 +25,7 @@ runs:
         if [[ "$OP_MANIFEST" == https://* ]]; then
           curl --fail --show-error --location --proto '=https' "$OP_MANIFEST" -o manifest.xml
         elif [[ "$OP_BRANCH" == nms/* ]]; then
-          cp "../manifests/$(echo "$OP_OS_VERSION" | tr '[:upper:]' '[:lower:]')/$OP_MANIFEST" manifest.xml
+          cp "../manifests/$OP_MANIFEST" manifest.xml
         else
           curl --fail --show-error --location --proto '=https' "https://raw.githubusercontent.com/OnePlusOSS/kernel_manifest/refs/heads/$OP_BRANCH/$OP_MANIFEST" -o manifest.xml
         fi
@@ -73,14 +73,12 @@ runs:
         aria_quiet_flags = "--quiet --summary-interval=0" if not DEBUG else ""
         
         curl_headers = (
-            "-H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' "
             "-H 'Accept: */*' "
             "-H 'Connection: keep-alive' "
             "--tcp-fastopen"
         )
         
         aria2_headers = (
-            "--header='User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' "
             "--header='Accept: */*' "
             "--header='Connection: keep-alive' "
         )
