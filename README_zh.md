@@ -2,6 +2,8 @@
 
 **[English](README.md)** | 简体中文
 
+[![网站](https://img.shields.io/badge/%E7%BD%91%E7%AB%99-bouteillepleine.github.io-0A7EA4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://bouteillepleine.github.io/)
+
 > 本页仅为简要说明。支持机型、内核功能、FAQ 与自行构建等完整内容，以 [英文 README](README.md) 为准。
 
 为数十款一加机型自动构建的 AnyKernel3 内核：KernelSU Next root、SUSFS、BORE 与 ADIOS 调度器、BBRv3 以及高危 CVE 修复。内核同时内置 NoMount（NMS），未安装其模块时不会启用。
@@ -9,11 +11,19 @@
 > [!WARNING]
 > 自定义内核可能导致硬件密钥认证失效：Google Wallet 感应支付、Play Integrity **STRONG** 及部分银行应用可能无法使用。解锁 Bootloader 会**清除全部数据**。刷入前请备份原厂 `boot.img`，风险自负。
 
+| ⬇️ 下载 | 📲 安装 |
+|---|---|
+| [下载最新 Release](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/latest)<br>你机型的内核 ZIP 与管理器 APK | 1. 用 [Kernel Flasher](https://github.com/fatalcoder524/KernelFlasher/releases) 刷入内核 ZIP<br>2. 安装管理器 APK<br>3. 重启<br>详见：[安装](#安装) |
+
 ## Release 内容
 
-- **内核**：`AK3_<机型>_….zip`，每个构建一个，用 Kernel Flasher 刷入。
-- **管理器**：`KernelSU_Next_…-release.apk`。
-- **NoMount Suite**（可选）：`00_NoMount-Module-vX.Y.Z.zip`，位于 Assets 列表顶部，见下文「NoMount Suite（可选）」一节。
+| | 文件 | 说明 |
+|---|---|---|
+| 内核 | `AK3_<机型>_….zip` | 每个构建一个，用 Kernel Flasher 刷入 |
+| 管理器 | `KernelSU_Next_…-release.apk` | 请使用此版本：其他构建的管理器无法与本内核通信 |
+| NoMount Suite（可选） | `00_NoMount-Module-vX.Y.Z.zip` | 位于 Assets 列表顶部，见下文「NoMount Suite（可选）」一节 |
+
+**[下载最新 Release](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/latest)**
 
 ## 功能
 
@@ -37,8 +47,8 @@
 | AutoFDO | – | – | – | – | ✅ |
 | MLGO 寄存器分配 | – | – | ☑️ | ✅ | ✅ |
 | Oryon CPU 调优（`-mcpu=oryon-1`） | – | – | – | ☑️ | ☑️ |
-| NTSync | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
-| Droidspaces | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
+| NTSync | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Droidspaces | ✅ | ✅ | ✅ | ✅ | ✅ |
 | 额外优化补丁 | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
 | -O3 编译 | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
 | Re-Kernel 模块 | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
@@ -63,11 +73,11 @@ OnePlus 16（6.18 内核）的测试内核已就绪。它还没有在真机上�
 
 - 固件：仅限国行 `17.0.2.301`。刷入前，`uname -r` 必须显示 `6.18.21-android17-5-g5489049a8442-ab16881216-4k`。
 - 内容：KernelSU Next + SUSFS。不含 NoMount，请不要安装 NoMount Suite。
-- [op16-test-1](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/tag/op16-test-1)：内核 ZIP、管理器，以及原厂 `17.0.2.301` 的 `boot.img`，以备还原。
+- [op16-test-2](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/tag/op16-test-2)：两个内核 ZIP（先刷 `B-safe`，能开机后再试 `A`）、管理器（test-1 的管理器不适用），以及原厂 `17.0.2.301` 的 `boot.img`，以备还原。
 
-1. 备份你自己的 `boot.img`。
+1. 如果曾以 LKM 模式安装过 KernelSU 或安装过 Magisk，先刷回 `17.0.2.301` 的原厂 `init_boot`。备份你自己的 `boot.img`。
 2. 用 Kernel Flasher 刷入内核 ZIP，安装管理器，然后重启。
-3. 如果无法开机：进入 fastboot，执行 `fastboot flash boot OP16_PYB110_17.0.2.301_CN01_stock_boot.img`。
+3. 如果无法开机：等待 3 分钟，记下是否自动重启。然后进入 fastboot，执行 `fastboot flash boot OP16_PYB110_17.0.2.301_CN01_stock_boot.img`，开机后立即运行 `adb bugreport`（保留失败那次启动的日志）并附在 Issue 中。
 
 请在 [Issues](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/issues) 中告诉我们：能否开机、root 是否正常，以及哪些功能异常（Wi-Fi、相机、指纹、基带、充电）。
 
@@ -96,6 +106,8 @@ NoMount Suite 是一个元模块。其他元模块会把模块文件挂载到系
 
 ## 更新与卸载
 
-- **更新**：刷入新的内核 ZIP；如使用 NoMount Suite，请一并更新，保持版本配套。
-- **系统 OTA** 会还原原厂内核，OTA 完成后重新刷入即可。
-- **卸载**：如使用 NoMount Suite，先在管理器中删除并重启；再刷回原厂 boot 镜像（或进行一次 OTA）。
+| | |
+|---|---|
+| **更新** | 刷入新的内核 ZIP；如使用 NoMount Suite，请一并更新，保持版本配套。 |
+| **系统 OTA 后** | OTA 会还原原厂内核，重新刷入即可。 |
+| **卸载** | 如使用 NoMount Suite，先在管理器中删除并重启；再刷回原厂 boot 镜像（或进行一次 OTA）。 |
