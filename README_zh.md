@@ -40,7 +40,6 @@
 | BBRv3 与 ECN (TCP) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WireGuard | ✅ | ✅ | ✅ | ✅ | ✅ |
 | IP sets、IPv6 NAT、TTL target | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Unicode 修复 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | KMI 检查（对比原厂） | ✅ | ✅ | ✅ | ✅ | ✅ |
 | BBG LSM | ✅ | ✅ | ✅ | ✅ | ⚙️ |
 | HMBIRD 调度器 | – | – | – | ✅ | ☑️ |
@@ -55,7 +54,7 @@
 
 KMI 检查：每次构建都会将导出符号的 CRC 与原厂内核的 GKI ABI 对比，任何会导致 vendor 模块无法加载的变化都会显示在构建摘要中。
 
-自行构建时，多数 ✅ 项可以关闭：工作流输入 `enable_bore`、`enable_adios`、`enable_mlgo`、`enable_afdo` 与 `susfs_ref`，以及设备配置中的 `bbr3`、`ttl`、`ip_set` 与 `unicode`。
+自行构建时，多数 ✅ 项可以关闭：工作流输入 `enable_bore`、`enable_adios`、`enable_mlgo`、`enable_afdo` 与 `susfs_ref`，以及设备配置中的 `bbr3`、`ttl` 与 `ip_set`。
 
 各项说明与可选功能见 [英文 README](README.md#features)。
 
@@ -71,11 +70,12 @@ KMI 检查：每次构建都会将导出符号的 CRC 与原厂内核的 GKI ABI
 
 OnePlus 16（6.18 内核）的测试内核已就绪。它还没有在真机上启动过，只有在你能进入 fastboot 并还原的情况下才刷入。
 
-- 固件：仅限国行 `17.0.2.301`。刷入前，`uname -r` 必须显示 `6.18.21-android17-5-g5489049a8442-ab16881216-4k`。
+- 固件：国行 `17.0.2.301` 或 `17.0.2.302`（内核相同）。刷入前，`uname -r` 必须显示 `6.18.21-android17-5-g5489049a8442-ab16881216-4k`。
+- 警告：`17.0.2.302` 提高了 TrustZone 防回滚等级。升级到 302 后，切勿刷入 301 或更旧的固件；`17.0.0.152` 的 EDL 包也无法再救砖。使用 gbl-root-hawi 的用户请停留在 301。
 - 内容：KernelSU Next + SUSFS。不含 NoMount，请不要安装 NoMount Suite。
-- [op16-test-2](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/tag/op16-test-2)：两个内核 ZIP（先刷 `B-safe`，能开机后再试 `A`）、管理器（test-1 的管理器不适用），以及原厂 `17.0.2.301` 的 `boot.img`，以备还原。
+- [op16-test-2](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/tag/op16-test-2)：两个内核 ZIP（先刷 `B-safe`，能开机后再试 `A`）、管理器（test-1 的管理器不适用），以及原厂 `17.0.2.301` 的 `boot.img`（302 与之相同），以备还原。
 
-1. 如果曾以 LKM 模式安装过 KernelSU 或安装过 Magisk，先刷回 `17.0.2.301` 的原厂 `init_boot`。备份你自己的 `boot.img`。
+1. 如果曾以 LKM 模式安装过 KernelSU 或安装过 Magisk，先刷回当前固件（301 或 302）的原厂 `init_boot`。备份你自己的 `boot.img`。
 2. 用 Kernel Flasher 刷入内核 ZIP，安装管理器，然后重启。
 3. 如果无法开机：等待 3 分钟，记下是否自动重启。然后进入 fastboot，执行 `fastboot flash boot OP16_PYB110_17.0.2.301_CN01_stock_boot.img`，开机后立即运行 `adb bugreport`（保留失败那次启动的日志）并附在 Issue 中。
 
@@ -91,6 +91,17 @@ OnePlus 16（6.18 内核）的测试内核已就绪。它还没有在真机上�
 4. 重启。
 
 KernelSU Next 只通过元模块（metamodule）挂载模块。未安装元模块时 root 照常可用，但模块放在 `system/` 下的文件不会被挂载。请安装一个元模块：NoMount Suite 或其他任意一个。
+
+### Play Integrity 与内核名称
+
+每个内核都带有某一个固件的原厂名称与构建日期，通常是最新固件的。如果你的手机运行其他版本，Play Integrity 的 DEVICE 和 STRONG 可能无法通过。请设置你自己固件的值：
+
+1. 在 luigimak 的[在线表格](https://luigimak.github.io/oem-kernel-build-version/)中找到你的固件版本，复制 **Kernel** 与 **Kernel build** 两个值。如果刷入前保存过原厂的 `uname -a`，请优先使用它。
+2. 安装 [SUSFS 模块](https://github.com/sidex15/susfs4ksu-module/releases)并重启。安装时请保持联网，以获取最新的 SUSFS 工具。
+3. 打开模块页面，在 **Kernel Uname** 中把两个值分别填入 **Spoof Kernel Version** 和 **Spoof Kernel Build**，勾选这两项和 **Spoof on boot**，然后点击 **Make it SuS**。
+4. 用 `uname -rv` 检查，再重新测试 Play Integrity。
+
+每次系统更新后都要更新这两个值。
 
 ## NoMount Suite（可选）
 
@@ -110,4 +121,4 @@ NoMount Suite 是一个元模块。其他元模块会把模块文件挂载到系
 |---|---|
 | **更新** | 刷入新的内核 ZIP；如使用 NoMount Suite，请一并更新，保持版本配套。 |
 | **系统 OTA 后** | OTA 会还原原厂内核，重新刷入即可。 |
-| **卸载** | 如使用 NoMount Suite，先在管理器中删除并重启；再刷回原厂 boot 镜像（或进行一次 OTA）。 |
+| **卸载** | 如使用 NoMount Suite，先在管理器中删除并重启；再刷回原厂 boot 镜像（或进行一次 OTA）。旧版构建保存的、文件名含 emoji 的文件，需先重命名才能在原厂内核上打开。 |
