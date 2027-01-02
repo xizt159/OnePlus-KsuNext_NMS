@@ -20,9 +20,30 @@ Based on [WildKernels/OnePlus_KernelSU_SUSFS](https://github.com/WildKernels/One
 > [!WARNING]
 > A custom kernel can break hardware key attestation: Google Wallet tap-to-pay, Play Integrity STRONG and some banking apps may stop working. Unlocking the bootloader wipes your data. Back up your stock `boot.img` and flash at your own risk.
 
+> [!TIP]
+> **Help us test our new kernels: [OPlus Kernels](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS)**
+>
+> For OnePlus, OPPO and Realme, with KernelSU, KernelSU Next, SukiSU Nova, BakaSU or FinaSU. New there:
+> - 🔋 Falls asleep sooner around alarms
+> - 🔌 Charges at 900 mA from a computer instead of 500 mA
+> - ⚡ Full 55 W USB-C (PPS) charging in every region, on phones that support it
+> - 🎮 Bypass charging on most 5.10 and 5.15 phones
+> - 📱 Quicker app start when memory is nearly full (6.1, 6.6 and 6.12)
+>
+> Optional, when you [build your own](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS#building):
+> - 🕹️ Game controllers: Switch 2, Switch Pro, Xbox, Stadia, Logitech wheels
+> - 💿 Boot a PC from big ISO files
+> - 🌐 Internet from another phone or 4G stick over USB
+> - 🔒 AmneziaWG VPN
+> - 🛠️ USB debugging only while on a PC
+>
+> [All features](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS#features) · [Download](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS/releases/latest) · [Tell us if it works or bootloops](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS/issues/new?template=test.yml)
+
 | ⬇️ Download | 📲 Install |
 |---|---|
 | [Download the latest release](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/latest)<br>Your device's kernel ZIP and the manager APK | 1. Flash the kernel ZIP with [Kernel Flasher](https://github.com/fatalcoder524/KernelFlasher/releases)<br>2. Install the manager APK<br>3. Reboot<br>Details: [Installation](#installation) |
+
+If these kernels work well on your phone, a ⭐ star on this repo helps other people find them. Telling a friend helps too. Thank you!
 
 ## What's in a release
 
@@ -44,7 +65,7 @@ Based on [WildKernels/OnePlus_KernelSU_SUSFS](https://github.com/WildKernels/One
 | [NoMount Suite](https://github.com/Bouteillepleine/NoMount-Suite) | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
 | [SUSFS v2.4.0](https://gitlab.com/simonpunk/susfs4ksu) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [VPNHide](https://github.com/soranerai/vpnhide_next) | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
-| [Critical CVE fixes](https://github.com/Bouteillepleine/kernel_patches) | 12 | 16 | 20 | 21 | 19 |
+| [Critical CVE fixes](https://github.com/Bouteillepleine/kernel_patches) | 26 | 33 | 43 | 44 | 44 |
 | [BORE CPU scheduler](https://github.com/firelzrd/bore-scheduler) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [ADIOS I/O scheduler](https://github.com/firelzrd/adios) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [BBRv3 and ECN (TCP)](https://github.com/google/bbr) | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -65,7 +86,7 @@ Based on [WildKernels/OnePlus_KernelSU_SUSFS](https://github.com/WildKernels/One
 Per-feature notes and how to switch each one off: [docs/features.md](docs/features.md).
 
 - **ADIOS** is 43% faster than mq-deadline on cold app launches under write load. [Benchmark](docs/adios-benchmark.md).
-- **Security**: 25 critical upstream CVE fixes, applied only where the source still lacks them. [List](docs/cve.md).
+- **Security**: 50 critical upstream CVE fixes, applied only where the source still lacks them. [List](docs/cve.md).
 
 ### Opt-in
 
@@ -100,9 +121,11 @@ On `6.12.69` firmware you can also flash our `android16-6.12.81` or `android16-6
 
 Each release's `00_DOWNLOADS.md` lists every ZIP with its SHA256.
 
-OnePlus 16 (6.18) testers: see [op16-test-2](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/tag/op16-test-2). Warning: 17.0.2.302 raises the TrustZone anti-rollback level. After updating to 302, never flash 301 or older firmware; the 17.0.0.152 EDL package can no longer restore the phone. gbl-root-hawi users should stay on 301.
+OnePlus 16 (6.18) testers: see [op16-test-3](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/tag/op16-test-3). Two kernels: KernelSU Next root only (start with this one), and root + SUSFS. No NoMount, and nobody has reported booting them yet. Warning: 17.0.2.302 raises the TrustZone anti-rollback level. After updating to 302, never flash 301 or older firmware; the 17.0.0.152 EDL package can no longer restore the phone. gbl-root-hawi users should stay on 301.
 
 ## Installation
+
+OnePlus made for China, on ColorOS 17? [Check fastboot first](#coloros17-fastboot).
 
 You need an unlocked bootloader, a backup of your stock `boot.img`, and [Kernel Flasher](https://github.com/fatalcoder524/KernelFlasher/releases).
 
@@ -115,6 +138,26 @@ KernelSU Next mounts modules only through a metamodule. Without one, root works,
 
 > [!NOTE]
 > The spoofed package name changes with each build. Update hiding rules that name it.
+
+<a id="coloros17-fastboot"></a>
+
+<details>
+<summary><b>Chinese phones on ColorOS 17 with unapproved bootloader</b></summary>
+
+ColorOS 17 blocks fastboot on phones made for China, unless OnePlus approved the bootloader unlock. Global, EU or Indian firmware on them doesn't change that. Phones made for other regions are fine.
+
+Affected: OnePlus 11, 12, 13, 13T, Ace 3, Ace 3V, Ace 3 Pro, Ace 5, Ace 5 Pro, Pad Pro, Pad 2 Pro.
+
+Without fastboot, you can't flash your stock `boot.img` back if a kernel doesn't start. Before you flash:
+
+1. **Check:** run `adb reboot bootloader`. If the fastboot screen stays, you're done. If the phone restarts, go on.
+2. **Get the old bootloader:** take `abl.img` from the last ColorOS 16 or OxygenOS 16 of the model shown in Settings. The [guide](https://github.com/yashaswee-exe/AndroidGuides/wiki/Fixing-bootloader-on-ColorOS17) shows how. An `abl` from another model can brick the phone.
+3. **Flash it:** `adb reboot fastboot`, then `fastboot flash abl abl.img`, then `fastboot reboot`.
+4. **Check again** with step 1, then flash the kernel.
+
+You only need `abl`, not `engineering_cdt`. Repeat after each system update. The Chinese Ace 5 Racing and Pad (OPD2407) are blocked too, but this doesn't work on them.
+
+</details>
 
 ### Kernel name for Play Integrity
 

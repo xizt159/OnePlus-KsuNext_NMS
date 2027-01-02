@@ -11,9 +11,30 @@
 > [!WARNING]
 > 自定义内核可能导致硬件密钥认证失效：Google Wallet 感应支付、Play Integrity **STRONG** 及部分银行应用可能无法使用。解锁 Bootloader 会**清除全部数据**。刷入前请备份原厂 `boot.img`，风险自负。
 
+> [!TIP]
+> **欢迎测试我们的新内核：[OPlus Kernels](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS/blob/master/README_zh.md)**
+>
+> 适用于一加、OPPO 与 Realme，可选 KernelSU、KernelSU Next、SukiSU Nova、BakaSU 或 FinaSU。新增功能：
+> - 🔋 闹钟前后更快进入休眠
+> - 🔌 连接电脑时以 900 mA 充电，而非 500 mA
+> - ⚡ 支持的机型在所有地区均可使用 55 W USB-C（PPS）满功率充电
+> - 🎮 多数 5.10 与 5.15 机型支持旁路充电
+> - 📱 内存将满时应用启动更快（6.1、6.6、6.12）
+>
+> 可选功能，[自行构建](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS/blob/master/README_zh.md#构建)时开启：
+> - 🕹️ 游戏手柄：Switch 2、Switch Pro、Xbox、Stadia、罗技方向盘
+> - 💿 用大型 ISO 文件启动电脑
+> - 🌐 通过 USB 使用其他手机或 4G 网卡的网络
+> - 🔒 AmneziaWG VPN
+> - 🛠️ 仅在连接电脑时开启 USB 调试
+>
+> [全部功能](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS/blob/master/README_zh.md#功能) · [下载](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS/releases/latest) · [反馈是否正常或无限重启](https://github.com/Bouteillepleine/OPlus-Kernels_SUSFS_NMS/issues/new?template=test.yml)
+
 | ⬇️ 下载 | 📲 安装 |
 |---|---|
 | [下载最新 Release](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/latest)<br>你机型的内核 ZIP 与管理器 APK | 1. 用 [Kernel Flasher](https://github.com/fatalcoder524/KernelFlasher/releases) 刷入内核 ZIP<br>2. 安装管理器 APK<br>3. 重启<br>详见：[安装](#安装) |
+
+如果这些内核在你的手机上运行良好，欢迎给本仓库点个 ⭐ Star，让更多人能找到它们。推荐给朋友也很有帮助。谢谢！
 
 ## Release 内容
 
@@ -34,7 +55,7 @@
 | KernelSU Next root | ✅ | ✅ | ✅ | ✅ | ✅ |
 | NoMount Suite | ⚙️ | ⚙️ | ⚙️ | ⚙️ | ⚙️ |
 | SUSFS v2.4.0 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 高危 CVE 修复 | 9 | 13 | 18 | 19 | 17 |
+| 高危 CVE 修复 | 26 | 33 | 43 | 44 | 44 |
 | BORE CPU 调度器 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | ADIOS I/O 调度器 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | BBRv3 与 ECN (TCP) | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -72,16 +93,18 @@ OnePlus 16（6.18 内核）的测试内核已就绪。它还没有在真机上�
 
 - 固件：国行 `17.0.2.301` 或 `17.0.2.302`（内核相同）。刷入前，`uname -r` 必须显示 `6.18.21-android17-5-g5489049a8442-ab16881216-4k`。
 - 警告：`17.0.2.302` 提高了 TrustZone 防回滚等级。升级到 302 后，切勿刷入 301 或更旧的固件；`17.0.0.152` 的 EDL 包也无法再救砖。使用 gbl-root-hawi 的用户请停留在 301。
-- 内容：KernelSU Next + SUSFS。不含 NoMount，请不要安装 NoMount Suite。
-- [op16-test-2](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/tag/op16-test-2)：两个内核 ZIP（先刷 `B-safe`，能开机后再试 `A`）、管理器（test-1 的管理器不适用），以及原厂 `17.0.2.301` 的 `boot.img`（302 与之相同），以备还原。
+- 内容：KernelSU Next，或 KernelSU Next + SUSFS。不含 NoMount，请不要安装 NoMount Suite。
+- [op16-test-3](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/releases/tag/op16-test-3)：两个内核，仅 root（先刷这个）与 root + SUSFS，各有 ZIP（已 root 的手机，用 Kernel Flasher 刷入）和 `boot_….img`（未 root 的手机），另有管理器，以及原厂 `17.0.2.301` 的 `boot.img`（302 与之相同），以备还原。
 
-1. 如果曾以 LKM 模式安装过 KernelSU 或安装过 Magisk，先刷回当前固件（301 或 302）的原厂 `init_boot`。备份你自己的 `boot.img`。
-2. 用 Kernel Flasher 刷入内核 ZIP，安装管理器，然后重启。
+1. 备份数据和你自己的 `boot.img`。
+2. 已 root：用 Kernel Flasher 刷入 ZIP 并安装管理器。如果当前的 root 来自 AERA、KernelSU LKM 或 Magisk，刷完 ZIP 后再进入 bootloader，刷回当前固件（301 或 302）的原厂 `init_boot`，然后重启。未 root（bootloader 须已解锁）：先执行 `adb reboot bootloader`，再执行 `fastboot flash boot <boot_….img>` 和 `fastboot reboot`，然后安装管理器。
 3. 如果无法开机：等待 3 分钟，记下是否自动重启。然后进入 fastboot，执行 `fastboot flash boot OP16_PYB110_17.0.2.301_CN01_stock_boot.img`，开机后立即运行 `adb bugreport`（保留失败那次启动的日志）并附在 Issue 中。
 
 请在 [Issues](https://github.com/Bouteillepleine/OnePlus-KsuNext_NMS/issues) 中告诉我们：能否开机、root 是否正常，以及哪些功能异常（Wi-Fi、相机、指纹、基带、充电）。
 
 ## 安装
+
+国行一加，系统是 ColorOS 17？[请先检查 fastboot](#coloros17-fastboot)。
 
 前提：已解锁 Bootloader、已备份原厂 `boot.img`、已安装 [Kernel Flasher](https://github.com/fatalcoder524/KernelFlasher/releases)。
 
@@ -91,6 +114,26 @@ OnePlus 16（6.18 内核）的测试内核已就绪。它还没有在真机上�
 4. 重启。
 
 KernelSU Next 只通过元模块（metamodule）挂载模块。未安装元模块时 root 照常可用，但模块放在 `system/` 下的文件不会被挂载。请安装一个元模块：NoMount Suite 或其他任意一个。
+
+<a id="coloros17-fastboot"></a>
+
+<details>
+<summary><b>Bootloader 未经批准的 ColorOS 17 国行机型</b></summary>
+
+ColorOS 17 会阻止国行机型进入 fastboot，除非 Bootloader 是经一加官方批准解锁的。刷入国际版、欧版或印度版固件也一样。非国行机型不受影响。
+
+受影响机型：OnePlus 11、12、13、13T、Ace 3、Ace 3V、Ace 3 Pro、Ace 5、Ace 5 Pro、Pad Pro、Pad 2 Pro。
+
+没有 fastboot，内核无法启动时就无法刷回原厂 `boot.img`。刷入内核前：
+
+1. **检查：** 执行 `adb reboot bootloader`。停留在 fastboot 界面则无需处理；手机自动重启则继续。
+2. **获取旧版 Bootloader：** 按系统设置中显示的型号，从其最后一版 ColorOS 16 或 OxygenOS 16 固件中提取 `abl.img`，方法见[指南](https://github.com/yashaswee-exe/AndroidGuides/wiki/Fixing-bootloader-on-ColorOS17)。其他型号的 `abl` 可能导致变砖。
+3. **刷入：** 依次执行 `adb reboot fastboot`、`fastboot flash abl abl.img`、`fastboot reboot`。
+4. **再次检查：** 重复第 1 步，然后刷入内核。
+
+只需刷入 `abl`，不需要 `engineering_cdt`。每次系统更新后都要重做。国行 Ace 5 Racing 和 Pad（OPD2407）同样受限，但此方法对它们无效。
+
+</details>
 
 ### Play Integrity 与内核名称
 
